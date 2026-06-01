@@ -1,0 +1,104 @@
+version: '3.8'
+services:
+  # Serviço do Banco de Dados PostgreSQL
+  postgres_db:
+    image: postgres:15-alpine
+    container_name: postgres_container
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: vendas
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - rede_projeto
+  # SEU INTERFACE GRAPHICA PGADMIN
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pgadmin_container
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "8080:80"
+    depends_on:
+      - postgres_db
+    networks:
+      - rede_projeto
+
+  # BANCO DE DADOS EXCLUSIVO DO AIRFLOW
+  airflow_db:
+    image: postgres:15-alpine
+    container_name: airflow_postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow_password
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_data:/var/lib/postgresql/data
+    networks:
+      - rede_projeto
+
+  # AIRFLOW INIT (Prepara o banco do Airflow na primeira execução)
+  airflow-init:
+    image: apache/airflow:2.7.0-python3.10
+    depends_on:
+      - airflow_db
+    environment:
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow_password@airflow_postgres/airflow
+    command: >
+      bash -c "airflow db init &&
+      airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@exemplo.com --password admin"
+    networks:
+      - rede_projeto
+
+  # AIRFLOW WEBSERVER (A interface visual do Airflow no navegador)
+  airflow-webserver:
+    image: apache/airflow:2.7.0-python3.10
+    container_name: airflow_webserver
+    restart: always
+    depends_on:
+      - airflow_db
+    environment:
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow_password@airflow_postgres/airflow
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - _PIP_ADDITIONAL_REQUIREMENTS=pandas sqlalchemy psycopg2-binary openpyxl
+      
+    ports:
+      - "8085:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./scripts:/opt/airflow/scripts
+    command: webserver
+    networks:
+      - rede_projeto
+
+  # AIRFLOW SCHEDULER (O motor que roda as DAGs diariamente)
+  airflow-scheduler:
+    image: apache/airflow:2.7.0-python3.10
+    container_name: airflow_scheduler
+    restart: always
+    depends_on:
+      - airflow_db
+    environment:
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow_password@airflow_postgres/airflow
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - _PIP_ADDITIONAL_REQUIREMENTS=pandas sqlalchemy psycopg2-binary openpyxl
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./scripts:/opt/airflow/scripts
+    command: scheduler
+    networks:
+      - rede_projeto
+
+volumes:
+  postgres_data:
+  airflow_data:
+
+networks:
+  rede_projeto:
+    driver: bridge
